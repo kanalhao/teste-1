@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jarvis</title>
+<style>
+:root{--bg:#f6f7fb;--c:#fff;--t:#17202a;--a:#1a5fd0;--at:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10141a;--c:#1c232d;--t:#eef2f7;--a:#8ab4ff;--at:#10141a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10141a;--c:#1c232d;--t:#eef2f7;--a:#8ab4ff;--at:#10141a;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--t);font:17px/1.45 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+button,input,a.m{font:inherit;border-radius:.8rem;border:1px solid var(--a);padding:.8rem}
+button,a.m{background:var(--a);color:var(--at)}
+#ligar{width:100%;font-size:1.3rem;padding:1.2rem}
+input{flex:1;min-width:0;background:var(--c);color:var(--t)}
+.l{display:flex;gap:.5rem;margin:.7rem 0}
+.b{background:var(--c);border-radius:.8rem;padding:.8rem;margin:.6rem 0;overflow-wrap:anywhere}
+a.m{display:inline-block;text-decoration:none;margin-top:.5rem}
+iframe{width:100%;height:48vh;min-height:280px;border:0;border-radius:1rem;background:var(--c)}
+h1{margin:.2rem 0 .7rem;letter-spacing:.3em;text-align:center;color:var(--a)}
+#ligar{border-radius:3rem}#ligar.on{box-shadow:0 0 0 .4rem color-mix(in srgb,var(--a) 35%,transparent)}
+details{margin:.7rem 0}details input{width:100%;box-sizing:border-box;margin:.5rem 0}
+</style>
+</head>
+<body>
+<main>
+<h1>JARVIS</h1>
+<iframe id="mapa" title="Mapa" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<button id="ligar">Ligar escuta</button>
+<div class="l"><input id="txt" placeholder="Ou digite um comando" aria-label="Comando"><button id="env">Enviar</button></div>
+<p id="st" role="status"></p>
+<div id="log"></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),st=t=>$("st").textContent=t;
+const limpa=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+let ligado=false,rec=null,falando=false,espera=0;
+
+function falar(t){
+  if(!window.speechSynthesis)return;
+  falando=true;if(rec)rec.abort();speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);u.lang="pt-BR";
+  u.onend=u.onerror=()=>{falando=false;ouvir()};
+  speechSynthesis.speak(u);
+}
+function responder(t,url){
+  const d=document.createElement("div");d.className="b";d.textContent=t;
+  if(url){const a=document.createElement("a");a.className="m";a.href=url;a.target="_blank";a.rel="noopener";a.textContent="Abrir no Google Maps";d.append(document.createElement("br"),a)}
+  $("log").prepend(d);falar(t);
+}
+function mapa(modo,p){const q=modo==="directions"?{saddr:p.origin,daddr:p.destination}:{q:p.q};$("mapa").src="https://maps.google.com/maps?"+new URLSearchParams({...q,hl:"pt-BR",output:"embed"})}
+function posicao(){return new Promise(ok=>{if(!navigator.geolocation)return ok(null);navigator.geolocation.getCurrentPosition(p=>ok(p.coords.latitude+","+p.coords.longitude),()=>ok(null),{enableHighAccuracy:true,timeout:8000})})}
+async function rota(d){
+  const url="https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(d),o=await posicao();
+  if(o)mapa("directions",{origin:o,destination:d});else mapa("place",{q:d});
+  responder(o?"Este é o caminho para "+d:"Mostrei "+d+", mas sem a sua localização não tracei o caminho.",url);
+}
+async function inicio(){const o=await posicao();mapa("place",{q:o||"Brasil"})}
+inicio();
+function comando(q){
+  const c=limpa(q);let m;
+  const maps="https://www.google.com/maps/";
+  if(m=c.match(/(?:me leve|rota|como chegar|ir)\s+(?:ate |para |pra |ao |a |no |na |em )?(?:o |a )?(.+)/))
+    return rota(m[1]);
+  if(m=c.match(/(?:procur\w*|busc\w*|onde (?:fica|tem)|encontr\w*)\s+(?:por )?(?:o |a |um |uma )?(.+)/))
+    {mapa("search",{q:m[1]});return responder("Procurando "+m[1],maps+"search/?api=1&query="+encodeURIComponent(m[1]))}
+  if(/hora/.test(c))return responder("Agora são "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}));
+  if(/\bdia\b|data/.test(c))return responder("Hoje é "+new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"}));
+  if(/obrigad|valeu/.test(c))return responder("De nada!");
+  responder("Ainda não sei isso. Diga: rota para, procurar, que horas são ou que dia é hoje.");
+}
+function ouviu(t){
+  const c=limpa(t),m=c.match(/\bola (?:jarvis|jarves|jarbas|javis)\b(.*)/);
+  if(m){
+    if(m[1].trim()){espera=0;comando(m[1])}
+    else{espera=Date.now()+10000;responder("Pois não?")}
+  }else if(Date.now()<espera){espera=0;comando(c)}
+}
+function ouvir(){
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!ligado||rec||falando||!R)return;
+  rec=new R();rec.lang="pt-BR";
+  rec.onresult=e=>ouviu(e.results[e.resultIndex][0].transcript);
+  rec.onerror=e=>{if(["not-allowed","audio-capture","service-not-allowed"].includes(e.error)){desligar();st("Microfone indisponível. Abra no Chrome ou Safari e permita o microfone.")}};
+  rec.onend=()=>{rec=null;setTimeout(ouvir,400)};
+  try{rec.start();st("Ouvindo. Diga “Olá Jarvis”.")}catch(e){rec=null;desligar();st("Não consegui ouvir aqui.")}
+}
+function desligar(){ligado=false;$("ligar").classList.remove("on");if(rec)rec.abort();$("ligar").textContent="Ligar escuta";st("")}
+$("ligar").onclick=()=>{
+  if(ligado)return desligar();
+  if(!(window.SpeechRecognition||window.webkitSpeechRecognition)){st("Este navegador não reconhece voz. Digite o comando.");return}
+  ligado=true;$("ligar").classList.add("on");$("ligar").textContent="Desligar escuta";ouvir();
+};
+$("env").onclick=()=>{if($("txt").value.trim())comando($("txt").value);$("txt").value=""};
+$("txt").onkeydown=e=>{if(e.key==="Enter")$("env").click()};
+</script>
+</body>
+</html>
